@@ -9,6 +9,7 @@ import { deleteFile } from '../utils/storageUtils';
 import { isTaskList, isWishlist, generateId } from '../utils/helpers';
 import { LIST_TYPES } from './lists/listMeta';
 import TodayView from './lists/TodayView';
+import { SharedWithMe } from './lists/SharedWithMe';
 import { collectAgenda } from './lists/agenda';
 import { buildNextOccurrenceGroup } from './lists/recurrence.js';
 import { descendantIds, isHeading } from './lists/subtasks.js';
@@ -35,7 +36,8 @@ export default function ShoppingLists() {
     shoppingItems, addShoppingItem, addShoppingItems, updateShoppingItem, updateShoppingItems,
     deleteShoppingItems, toggleShoppingItem, importList,
     completeAndRepeatShoppingItem,
-    shareList, revokeListShare, setListPin, deleteListShareLink,
+    shareList, revokeListShare, setListPin, setListMembers, deleteListShareLink,
+    sharedWithMe, settings,
     notifPrefs, cloudLoaded,
   } = useApp();
   const { user } = useAuth();
@@ -421,6 +423,12 @@ export default function ShoppingLists() {
         )}
       </div>
 
+      {/* Lists other people have shared into this account. Above the person's
+          own lists and outside the empty state below, because somebody whose
+          only list was shared with them should see it rather than "No lists
+          yet". Hidden entirely when nothing is shared. */}
+      {typeFilter !== 'today' && <SharedWithMe shares={sharedWithMe} myName={settings.myName} />}
+
       <div style={{ padding: '0 1rem' }}>
         {typeFilter === 'today' ? (
           <TodayView lists={shoppingLists} items={shoppingItems} rowProps={taskRowProps} />
@@ -546,6 +554,7 @@ export default function ShoppingLists() {
             onShare={shareList}
             onRevoke={revokeListShare}
             onSetPin={setListPin}
+            onSetMembers={setListMembers}
             onDelete={deleteListShareLink}
           />
         );

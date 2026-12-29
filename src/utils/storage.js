@@ -103,6 +103,10 @@ const DEFAULT_SETTINGS = {
   purchasesInAvailable: false,
   shareToken: null,
   sharePin: '3419',
+  // Whether this account appears in the roster others pick from when sharing a
+  // list with someone. Off by default — signing up is open, so being listed is
+  // a choice rather than a consequence of registering.
+  shareDiscoverable: false,
   dashboardSections: {
     tasks: true,
     pinnedNotes: true,

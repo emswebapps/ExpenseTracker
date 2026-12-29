@@ -323,7 +323,10 @@ function PinGate({ listName, correctPin, onUnlock }) {
 
 /* ── The list itself ──────────────────────────────────────────────────────── */
 
-function GuestBoard({ list, items, onSend }) {
+// Exported because a list shared into someone's own account renders the same
+// board inside the app. Same component, same op vocabulary — the only
+// difference is who is signed in and where it's mounted.
+export function GuestBoard({ list, items, onSend }) {
   const childrenById = useMemo(() => indexChildren(items), [items]);
   const roots = useMemo(() => topLevelItems(items), [items]);
   const groups = useMemo(

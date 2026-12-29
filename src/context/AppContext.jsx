@@ -3,6 +3,8 @@ import { storage, getAccountItem, setAccountItem } from '../utils/storage';
 import {
   saveUserData, loadUserData, saveSharedView, saveFCMToken,
   saveListShare, setListShareRevoked, setListSharePin, deleteListShare, subscribeListShare,
+  publishDirectoryEntry, removeDirectoryEntry, loadDirectory, setListShareMembers,
+  subscribeSharedWithMe,
 } from '../utils/firestoreSync';
 import { generateId, currentMonthKey, getBillStatus, getBillsForMonth, nextBillStatus, isTaskList, isPartnerOnly, withoutPartner } from '../utils/helpers';
 import { deriveWorkIncome, mergeWorkIncome } from '../utils/workIncome';
@@ -55,7 +57,7 @@ function useDebounce(fn, delay = 1500) {
   }, [fn, delay]);
 }
 
-export function AppProvider({ children, uid }) {
+export function AppProvider({ children, uid, email = '' }) {
   const [bills, setBillsState] = useState(() => storage.getBills());
   const [income, setIncomeState] = useState(() => storage.getIncome());
   const [budget, setBudgetState] = useState(() => storage.getBudget());
@@ -1012,6 +1014,61 @@ export function AppProvider({ children, uid }) {
     return { ok: true };
   }, [updateShoppingList]);
 
+  /**
+   * Open a share to a set of accounts, so the list turns up in their own app
+   * rather than behind a link they have to keep.
+   *
+   * Members are stored on the list too, so the share sheet can show who it's
+   * open to without re-reading the share document.
+   */
+  const setListMembers = useCallback(async (listId, members) => {
+    const list = stateRef.current.shoppingLists.find((l) => l.id === listId);
+    const token = list?.share?.token;
+    if (!token) return { ok: false, error: 'That list is not shared' };
+    const clean = members.map(({ uid: memberUid, email: memberEmail, name }) => ({
+      uid: memberUid, email: memberEmail || '', name: name || '',
+    }));
+    try {
+      await setListShareMembers(token, clean);
+    } catch (err) {
+      return { ok: false, error: err.message || 'Could not change who this is shared with' };
+    }
+    updateShoppingList(listId, { share: { ...list.share, members: clean } });
+    return { ok: true };
+  }, [updateShoppingList]);
+
+  // ── Being findable, and finding what's been shared with you ──
+  // Discovery is off until it's switched on in Settings: signing up is open, so
+  // a roster everyone could read would be a list of every user's email address.
+  // The entry is republished when the name changes so a dropdown doesn't go on
+  // showing a name its owner has since changed.
+  const discoverable = !!settings.shareDiscoverable;
+  useEffect(() => {
+    if (!uid) return;
+    if (discoverable) {
+      publishDirectoryEntry(uid, { email, name: settings.myName })
+        .catch((err) => console.error('Could not publish the directory entry:', err.message));
+    } else {
+      // Nothing to withdraw on a fresh account, and no way to tell without a
+      // read — a delete that finds nothing is cheaper than checking first.
+      removeDirectoryEntry(uid)
+        .catch((err) => console.error('Could not withdraw the directory entry:', err.message));
+    }
+  }, [uid, email, discoverable, settings.myName]);
+
+  // Lists other people have opened to this account. Live, because the owner can
+  // withdraw access or pause the link while it's on screen.
+  const [sharedWithMe, setSharedWithMe] = useState([]);
+  useEffect(() => {
+    if (!uid) { setSharedWithMe([]); return; }
+    const unsub = subscribeSharedWithMe(
+      uid,
+      (shares) => setSharedWithMe(shares.filter((s) => !s.revoked)),
+      (err) => console.error('Could not read shared lists:', err.message),
+    );
+    return unsub;
+  }, [uid]);
+
   const deleteListShareLink = useCallback(async (listId) => {
     const list = stateRef.current.shoppingLists.find((l) => l.id === listId);
     const token = list?.share?.token;
@@ -1533,7 +1590,8 @@ export function AppProvider({ children, uid }) {
       shoppingItems, addShoppingItem, addShoppingItems, updateShoppingItem, updateShoppingItems,
       deleteShoppingItem, deleteShoppingItems, toggleShoppingItem, importList,
       completeAndRepeatShoppingItem,
-      shareList, revokeListShare, setListPin, deleteListShareLink,
+      shareList, revokeListShare, setListPin, setListMembers, deleteListShareLink,
+      sharedWithMe, loadDirectory,
       planningSettings, updatePlanningSettings,
       recurringTemplates: visible.recurringTemplates, addRecurringTemplate, updateRecurringTemplate, deleteRecurringTemplate,
       paycheckActuals, addPaycheckActual, updatePaycheckActual, deletePaycheckActual,

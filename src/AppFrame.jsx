@@ -78,7 +78,7 @@ export function AuthGate({ children }) {
   return (
     // Keyed by uid so switching accounts starts a fresh provider: its state is
     // seeded from the cache once, at mount, and must not carry over.
-    <AppProvider key={user.uid} uid={user.uid}>
+    <AppProvider key={user.uid} uid={user.uid} email={user.email || ''}>
       <ThemeSync />
       <TestModeBanner />
       {children}

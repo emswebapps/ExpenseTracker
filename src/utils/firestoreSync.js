@@ -1,5 +1,6 @@
 import {
   doc, collection, getDoc, setDoc, addDoc, deleteDoc, onSnapshot, deleteField,
+  getDocs, query, where,
 } from 'firebase/firestore';
 import { db } from '../firebase';
 
@@ -113,6 +114,69 @@ export function subscribeListShare(token, callback, onError) {
  */
 export async function setListSharePin(token, pin) {
   await setDoc(listShareRef(token), { pin: pin || null, updatedAt: Date.now() }, { merge: true });
+}
+
+// ── Who can be shared with: userDirectory/{uid} ─────────────────────────────
+// Firebase hands a client no way to list accounts, so picking a person from a
+// dropdown needs a roster in Firestore. It is opt-in: an entry exists only
+// while its owner has turned discovery on, because signing up is open and a
+// roster everyone could read would be a list of every user's email address.
+
+function directoryRef(uid) {
+  return doc(db, 'userDirectory', uid);
+}
+
+/**
+ * Publish (or refresh) this account's entry, making it offerable to others.
+ * `name` is whatever they've set in Settings; the email is what identifies them
+ * to someone picking from the list, since a name may be blank or ambiguous.
+ */
+export async function publishDirectoryEntry(uid, { email, name }) {
+  await setDoc(directoryRef(uid), {
+    email: email || '',
+    name: name || '',
+    discoverable: true,
+    updatedAt: Date.now(),
+  });
+}
+
+/** Withdraw from the roster. The document goes, rather than being flagged. */
+export async function removeDirectoryEntry(uid) {
+  await deleteDoc(directoryRef(uid));
+}
+
+/**
+ * Everyone who has opted in, for the share sheet's dropdown.
+ *
+ * Narrowed to `discoverable` because the rules check `list` per document: an
+ * unnarrowed query comes back empty rather than complete.
+ */
+export async function loadDirectory() {
+  const snap = await getDocs(query(collection(db, 'userDirectory'), where('discoverable', '==', true)));
+  return snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+}
+
+/** Replace the set of accounts a share is open to. Owner-only, per the rules. */
+export async function setListShareMembers(token, members) {
+  await setDoc(listShareRef(token), {
+    members,
+    memberUids: members.map((m) => m.uid),
+    updatedAt: Date.now(),
+  }, { merge: true });
+}
+
+/**
+ * Watch the lists other people have shared into this account.
+ *
+ * This is the query the `list` rule exists for, and it has to stay narrowed to
+ * the caller's own uid — widened, it returns nothing at all rather than more.
+ */
+export function subscribeSharedWithMe(uid, callback, onError) {
+  return onSnapshot(
+    query(collection(db, 'listShares'), where('memberUids', 'array-contains', uid)),
+    (snap) => callback(snap.docs.map((d) => ({ token: d.id, ...d.data() }))),
+    (err) => onError?.(err),
+  );
 }
 
 /** Turn a share link off without losing the list's history of who did what. */

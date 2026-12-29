@@ -94,6 +94,27 @@ export function subscribeListShare(token, callback, onError) {
   );
 }
 
+/**
+ * Set or clear the PIN a guest types to open this share. Pass a falsy value to
+ * remove it.
+ *
+ * Merged rather than written alongside the mirror on purpose: the owner's app
+ * rewrites the mirror every time the list changes, and a PIN that lived in that
+ * payload would have to be threaded through every one of those writes to survive
+ * them.
+ *
+ * Worth being clear about what this is. The guest's browser has to compare what
+ * they typed against something, and the share document is the only thing it can
+ * read — so the PIN travels to them with the list. It keeps a forwarded link
+ * from opening in front of the wrong person; it does not withstand someone
+ * willing to read the document behind the page. Making it withstand that means
+ * the server never releasing the list until the PIN is proven, which is a Cloud
+ * Function and a rules change, not a field.
+ */
+export async function setListSharePin(token, pin) {
+  await setDoc(listShareRef(token), { pin: pin || null, updatedAt: Date.now() }, { merge: true });
+}
+
 /** Turn a share link off without losing the list's history of who did what. */
 export async function setListShareRevoked(token, revoked) {
   await setDoc(listShareRef(token), { revoked, updatedAt: Date.now() }, { merge: true });

@@ -3,7 +3,7 @@ import { useParams } from 'react-router-dom';
 import { signInAnonymously, onAuthStateChanged } from 'firebase/auth';
 import {
   ClipboardList, Plus, Ban, Loader2, WifiOff, CheckCircle2, Circle, ChevronDown, ChevronRight,
-  CalendarClock, Trash2, Pencil, X,
+  CalendarClock, Trash2, Pencil, X, Lock,
 } from 'lucide-react';
 import { auth } from '../firebase';
 import { subscribeListShare, submitListOp } from '../utils/firestoreSync';
@@ -33,6 +33,7 @@ import { splitBySection, defaultSectionIndex } from './lists/sections';
  */
 
 const NAME_KEY = (token) => `bt_share_name_${token}`;
+const PIN_KEY = (token) => `bt_share_pin_${token}`;
 
 export default function SharedList() {
   const { token } = useParams();
@@ -48,6 +49,12 @@ export default function SharedList() {
 
   const [name, setName] = useState(() => localStorage.getItem(NAME_KEY(token)) || '');
   const [askName, setAskName] = useState(!localStorage.getItem(NAME_KEY(token)));
+
+  // The PIN this device has already got right, if any. Stored rather than a
+  // "was unlocked" flag, and compared against the share's current PIN, so the
+  // guest types it once per device — and changing the PIN asks everyone again
+  // instead of leaving every device that ever unlocked it still inside.
+  const [pinSeen, setPinSeen] = useState(() => localStorage.getItem(PIN_KEY(token)) || '');
 
   // ── Anonymous sign-in ──
   useEffect(() => {
@@ -150,6 +157,22 @@ export default function SharedList() {
     );
   }
 
+  // The PIN gate sits after "is this link real and live" and before anything
+  // from the list is on screen — including the name prompt, which would
+  // otherwise be the first thing a stranger was asked.
+  if (share.pin && pinSeen !== share.pin) {
+    return (
+      <PinGate
+        listName={share.list?.name}
+        correctPin={share.pin}
+        onUnlock={(pin) => {
+          localStorage.setItem(PIN_KEY(token), pin);
+          setPinSeen(pin);
+        }}
+      />
+    );
+  }
+
   const list = share.list || {};
 
   return (
@@ -196,6 +219,104 @@ export default function SharedList() {
           onSkip={() => setAskName(false)}
         />
       )}
+    </div>
+  );
+}
+
+/* ── PIN gate ─────────────────────────────────────────────────────────────── */
+/**
+ * Asked once per device, then never again until the owner changes the PIN.
+ *
+ * What it is and isn't: the list travels to this browser inside the share
+ * document, PIN included, because the browser has to have something to compare
+ * against. So this stops the link opening in front of whoever it got forwarded
+ * to — which is the thing that actually happens — and not someone reading the
+ * document behind the page. The owner is told as much on the share sheet.
+ */
+function PinGate({ listName, correctPin, onUnlock }) {
+  const [digits, setDigits] = useState(['', '', '', '']);
+  const [error, setError] = useState(false);
+  const refs = [useRef(), useRef(), useRef(), useRef()];
+
+  // Focus the first box on open. `refs` is rebuilt every render, so leaving it
+  // out of the deps is deliberate — this is "once, on mount", not "whenever the
+  // refs change".
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { const t = setTimeout(() => refs[0].current?.focus(), 120); return () => clearTimeout(t); }, []);
+
+  const tryUnlock = (pin) => {
+    if (pin === correctPin) { onUnlock(pin); return; }
+    setError(true);
+    setDigits(['', '', '', '']);
+    setTimeout(() => refs[0].current?.focus(), 80);
+  };
+
+  const handleChange = (i, raw) => {
+    if (!/^\d*$/.test(raw)) return;
+    const value = raw.slice(-1);
+    const next = [...digits];
+    next[i] = value;
+    setDigits(next);
+    setError(false);
+    if (value && i < 3) refs[i + 1].current?.focus();
+    // Submit on the fourth digit — nobody wants to reach for a button after
+    // typing a PIN they've typed before.
+    if (value && i === 3) tryUnlock(next.join(''));
+  };
+
+  const handleKeyDown = (i, e) => {
+    if (e.key === 'Backspace' && !digits[i] && i > 0) refs[i - 1].current?.focus();
+  };
+
+  const pin = digits.join('');
+
+  return (
+    <div style={{ minHeight: '100svh', backgroundColor: '#0b0b10', color: '#f0f0f2', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1.5rem' }}>
+      <div style={{ width: '100%', maxWidth: '20rem', textAlign: 'center' }}>
+        <div style={{ width: '3.5rem', height: '3.5rem', borderRadius: '1.125rem', backgroundColor: 'rgba(167,139,250,0.12)', border: '1px solid rgba(167,139,250,0.25)', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto 1rem' }}>
+          <Lock size={24} style={{ color: '#a78bfa' }} />
+        </div>
+        <h1 style={{ fontSize: '1.25rem', fontWeight: 900, marginBottom: '0.35rem', letterSpacing: '-0.02em' }}>
+          {listName || 'Shared list'}
+        </h1>
+        <p style={{ fontSize: '0.875rem', color: '#8b8b9a', marginBottom: '1.75rem' }}>
+          Enter the PIN to open this list
+        </p>
+
+        <div style={{ display: 'flex', gap: '0.625rem', justifyContent: 'center', marginBottom: '1rem' }}>
+          {digits.map((d, i) => (
+            <input
+              key={i}
+              ref={refs[i]}
+              type="tel"
+              inputMode="numeric"
+              maxLength={1}
+              aria-label={`PIN digit ${i + 1}`}
+              value={d}
+              onChange={(e) => handleChange(i, e.target.value)}
+              onKeyDown={(e) => handleKeyDown(i, e)}
+              style={{ width: '3.25rem', height: '3.75rem', textAlign: 'center', fontSize: '1.625rem', fontWeight: 900, backgroundColor: '#15151c', border: `2px solid ${error ? '#f43f5e' : d ? '#a78bfa' : '#2a2a38'}`, borderRadius: '0.875rem', color: '#f0f0f2', outline: 'none', caretColor: 'transparent' }}
+            />
+          ))}
+        </div>
+
+        <p style={{ minHeight: '1.25rem', fontSize: '0.8125rem', fontWeight: 600, color: error ? '#f43f5e' : 'transparent', marginBottom: '1rem' }}>
+          Wrong PIN — try again
+        </p>
+
+        <button
+          onClick={() => tryUnlock(pin)}
+          disabled={pin.length < 4}
+          style={{ width: '100%', minHeight: '2.75rem', padding: '0.875rem', backgroundColor: pin.length === 4 ? '#7c3aed' : '#1a1a24', color: pin.length === 4 ? '#fff' : '#444', border: 'none', borderRadius: '0.875rem', fontSize: '0.9375rem', fontWeight: 700, cursor: pin.length === 4 ? 'pointer' : 'default' }}
+        >
+          Open the list
+        </button>
+
+        <p style={{ fontSize: '0.75rem', color: '#5a5a68', marginTop: '1rem', lineHeight: 1.5 }}>
+          You&apos;ll only need this once on this device. Ask whoever shared the
+          list if you don&apos;t have the PIN.
+        </p>
+      </div>
     </div>
   );
 }

@@ -35,7 +35,7 @@ export default function ShoppingLists() {
     shoppingItems, addShoppingItem, addShoppingItems, updateShoppingItem, updateShoppingItems,
     deleteShoppingItems, toggleShoppingItem, importList,
     completeAndRepeatShoppingItem,
-    shareList, revokeListShare, deleteListShareLink,
+    shareList, revokeListShare, setListPin, deleteListShareLink,
     notifPrefs, cloudLoaded,
   } = useApp();
   const { user } = useAuth();
@@ -545,6 +545,7 @@ export default function ShoppingLists() {
             onClose={() => setShareListFor(null)}
             onShare={shareList}
             onRevoke={revokeListShare}
+            onSetPin={setListPin}
             onDelete={deleteListShareLink}
           />
         );

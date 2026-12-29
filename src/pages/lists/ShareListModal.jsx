@@ -18,9 +18,10 @@ import { loadListShare } from '../../utils/firestoreSync';
  * repeats, no touching the day headings or the list's settings. Those stay with
  * the owner, so a leaked link is a nuisance rather than a disaster.
  */
-export function ShareListModal({ list, onClose, onShare, onRevoke, onDelete }) {
+export function ShareListModal({ list, onClose, onShare, onRevoke, onSetPin, onDelete }) {
   const token = list.share?.token;
   const revoked = !!list.share?.revoked;
+  const pin = list.share?.pin || null;
   const url = token ? `${window.location.origin}/ExpenseTracker/list/${token}` : '';
 
   const [busy, setBusy] = useState(false);
@@ -28,6 +29,8 @@ export function ShareListModal({ list, onClose, onShare, onRevoke, onDelete }) {
   const [copied, setCopied] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [activity, setActivity] = useState(null);
+  const [pinEdit, setPinEdit] = useState(false);
+  const [pinDraft, setPinDraft] = useState('');
 
   // Who has done what, straight off the share document. Read once on open
   // rather than subscribed: this is a "what happened" panel, and the list
@@ -126,6 +129,77 @@ export function ShareListModal({ list, onClose, onShare, onRevoke, onDelete }) {
           <button onClick={share} className="app-btn-primary" disabled={revoked}>
             <Users size={16} /> Send the link
           </button>
+
+          {/* PIN. Shown in clear because the owner is the one who has to tell
+              the guest what to type — hiding it behind dots would only hide it
+              from the person who needs to read it. */}
+          <div style={{ borderTop: '1px solid var(--border)', paddingTop: '1rem' }}>
+            <label className="app-label">PIN</label>
+            {pinEdit ? (
+              <div style={{ display: 'flex', gap: '0.5rem' }}>
+                <input
+                  className="app-input"
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={4}
+                  autoFocus
+                  placeholder="4 digits"
+                  value={pinDraft}
+                  onChange={(e) => setPinDraft(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  style={{ flex: 1, minWidth: 0, letterSpacing: '0.2em', fontWeight: 700 }}
+                />
+                <button
+                  onClick={async () => {
+                    const result = await run(() => onSetPin(list.id, pinDraft));
+                    if (result?.ok !== false) { setPinEdit(false); setPinDraft(''); }
+                  }}
+                  disabled={busy || pinDraft.length !== 4}
+                  className="app-btn-primary"
+                  style={{ flexShrink: 0, width: 'auto', padding: '0 1rem' }}
+                >
+                  Save
+                </button>
+                <button
+                  onClick={() => { setPinEdit(false); setPinDraft(''); }}
+                  className="app-btn-secondary"
+                  style={{ flexShrink: 0, width: 'auto', padding: '0 1rem' }}
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  {pin ? (
+                    <p style={{ fontSize: '1.25rem', fontWeight: 800, letterSpacing: '0.25em', color: 'var(--text)' }}>{pin}</p>
+                  ) : (
+                    <p style={{ fontSize: '0.8125rem', color: 'var(--subtle)' }}>No PIN — the link opens straight away.</p>
+                  )}
+                </div>
+                <button
+                  onClick={() => { setPinDraft(pin || ''); setPinEdit(true); }}
+                  className="app-btn-secondary"
+                  style={{ flexShrink: 0, width: 'auto', padding: '0 0.875rem' }}
+                >
+                  {pin ? 'Change' : 'Add a PIN'}
+                </button>
+                {pin && (
+                  <button
+                    onClick={() => run(() => onSetPin(list.id, ''))}
+                    disabled={busy}
+                    style={{ flexShrink: 0, minHeight: '2.75rem', padding: '0 0.875rem', borderRadius: '0.75rem', border: '1px solid var(--border)', backgroundColor: 'transparent', color: 'var(--danger)', fontSize: '0.875rem', fontWeight: 700, cursor: 'pointer' }}
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            )}
+            <p style={{ fontSize: '0.75rem', color: 'var(--subtle)', marginTop: '0.375rem', lineHeight: 1.5 }}>
+              {pin
+                ? 'Whoever opens the link enters this once on their device, then goes straight in next time. Changing it asks everyone again.'
+                : 'Add one and the link asks for it before showing the list. Useful if the link might get forwarded.'}
+            </p>
+          </div>
 
           {activity && activity.length > 0 && (
             <div>

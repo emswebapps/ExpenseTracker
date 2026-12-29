@@ -20,6 +20,28 @@ service cloud.firestore {
       allow write: if request.auth != null;
     }
 
+    // ── Who can be shared with ─────────────────────────────────────────────
+    // A roster so the share sheet can offer "who" as a list of people instead
+    // of asking for an email address typed from memory. Firebase gives a client
+    // no way to enumerate accounts, so the roster has to live here.
+    //
+    // Opt-in, and that matters: signing up is open to anyone, so a roster
+    // readable by every signed-in account would hand a stranger who registered
+    // the email address of every user. An entry exists only while its owner has
+    // turned discovery on, and `discoverable` is what makes it readable —
+    // leaving it off means no document to find.
+    //
+    // Each person writes only their own entry, so nobody can publish, alter or
+    // withdraw somebody else's.
+    match /userDirectory/{userId} {
+      allow get: if request.auth != null
+                 && (request.auth.uid == userId || resource.data.discoverable == true);
+      // `list` is evaluated per document, so a query must be narrowed to
+      // discoverable entries for any of them to come back.
+      allow list: if request.auth != null && resource.data.discoverable == true;
+      allow write: if request.auth != null && request.auth.uid == userId;
+    }
+
     // ── Collaborative lists ────────────────────────────────────────────────
     // One doc per shared list, holding a mirror of it. The token in the URL is
     // the capability: anyone holding the link can read the list and add to it,
@@ -29,11 +51,22 @@ service cloud.firestore {
     // Only the owner may write the doc itself, so a guest can neither rewrite
     // the mirror nor un-revoke their own access.
     match /listShares/{token} {
-      // `get`, not `read`: `read` would also grant `list`, and a query over
-      // this collection would hand out every shared list in the app without
-      // needing a token at all.
+      // `get`, not `read`: `read` would also grant `list`, and an unconstrained
+      // query over this collection would hand out every shared list in the app
+      // without needing a token at all.
       allow get: if true;
-      allow list: if false;
+
+      // The one query allowed is "shares I am a member of", which is how a
+      // list reaches someone's own account without them opening a link. It is
+      // evaluated per document, so a query not narrowed to the caller's own uid
+      // returns nothing rather than everything.
+      //
+      // Membership is granted by the owner writing `memberUids` below, and the
+      // update rule is owner-only — so this reads access, it never grants it.
+      // Older shares predate the field and simply have no membership.
+      allow list: if request.auth != null
+                  && 'memberUids' in resource.data
+                  && request.auth.uid in resource.data.memberUids;
 
       allow create: if request.auth != null
                     && request.resource.data.ownerUid == request.auth.uid;

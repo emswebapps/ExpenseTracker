@@ -25,7 +25,7 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection,
-  getDocs, query, limit,
+  getDocs, query, limit, where,
 } from 'firebase/firestore';
 
 const PROJECT = 'rules-test';
@@ -129,6 +129,66 @@ test('only the owner may set the share PIN, and a guest cannot clear it', async 
   await assertFails(updateDoc(doc(anonDb(), 'listShares', TOKEN), { pin: null }));
   await assertFails(updateDoc(doc(guestDb(), 'listShares', TOKEN), { pin: '0000' }));
   await assertSucceeds(updateDoc(doc(ownerDb(), 'listShares', TOKEN), { pin: null }));
+});
+
+// ── Sharing into someone's own account ──────────────────────────────────────
+
+test('a member can find the shares they belong to, and nobody else\'s', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await setDoc(doc(ctx.firestore(), 'listShares', TOKEN), { memberUids: [OTHER] }, { merge: true });
+  });
+  const mine = (db) => getDocs(query(collection(db, 'listShares'), where('memberUids', 'array-contains', OTHER)));
+  // The member's own query works; the same query run by anyone else does not,
+  // because the rule is checked against each document that would come back.
+  await assertSucceeds(mine(otherDb()));
+  await assertFails(mine(guestDb()));
+  await assertFails(mine(anonDb()));
+  // And membership is not a way to list the whole collection.
+  await assertFails(getDocs(query(collection(otherDb(), 'listShares'), limit(10))));
+});
+
+test('a member cannot make themselves a member, or add anyone else', async () => {
+  // Membership has to be something only the owner grants, or the roster is
+  // decoration: anyone holding a token could write themselves into it.
+  await assertFails(updateDoc(doc(guestDb(), 'listShares', TOKEN), { memberUids: [GUEST] }));
+  await assertFails(updateDoc(doc(otherDb(), 'listShares', TOKEN), { memberUids: [OTHER] }));
+  await assertFails(updateDoc(doc(anonDb(), 'listShares', TOKEN), { memberUids: [GUEST] }));
+  await assertSucceeds(updateDoc(doc(ownerDb(), 'listShares', TOKEN), { memberUids: [OTHER] }));
+});
+
+test('a directory entry is readable only once its owner opts in', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'userDirectory', OWNER), { email: 'owner@example.com', discoverable: true });
+    await setDoc(doc(db, 'userDirectory', OTHER), { email: 'other@example.com', discoverable: false });
+  });
+  await assertSucceeds(getDoc(doc(guestDb(), 'userDirectory', OWNER)));
+  // Signing up is open to anyone, so an account that hasn't opted in must not
+  // be visible to a stranger who registered.
+  await assertFails(getDoc(doc(guestDb(), 'userDirectory', OTHER)));
+  // Though you can always see your own entry, opted in or not.
+  await assertSucceeds(getDoc(doc(otherDb(), 'userDirectory', OTHER)));
+  await assertFails(getDoc(doc(anonDb(), 'userDirectory', OWNER)));
+});
+
+test('the directory can only be queried for people who opted in', async () => {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    const db = ctx.firestore();
+    await setDoc(doc(db, 'userDirectory', OWNER), { email: 'owner@example.com', discoverable: true });
+    await setDoc(doc(db, 'userDirectory', OTHER), { email: 'other@example.com', discoverable: false });
+  });
+  await assertSucceeds(getDocs(query(collection(guestDb(), 'userDirectory'), where('discoverable', '==', true))));
+  // An unnarrowed query would sweep up the entry that stayed private.
+  await assertFails(getDocs(query(collection(guestDb(), 'userDirectory'), limit(10))));
+  await assertFails(getDocs(query(collection(anonDb(), 'userDirectory'), where('discoverable', '==', true))));
+});
+
+test('nobody can publish, alter or withdraw another account\'s directory entry', async () => {
+  await assertSucceeds(setDoc(doc(otherDb(), 'userDirectory', OTHER), { email: 'other@example.com', discoverable: true }));
+  await assertFails(setDoc(doc(otherDb(), 'userDirectory', OWNER), { email: 'spoof@example.com', discoverable: true }));
+  await assertFails(updateDoc(doc(guestDb(), 'userDirectory', OTHER), { discoverable: false }));
+  await assertFails(deleteDoc(doc(guestDb(), 'userDirectory', OTHER)));
+  await assertSucceeds(deleteDoc(doc(otherDb(), 'userDirectory', OTHER)));
 });
 
 test('ownerUid is immutable, so a share cannot be re-pointed at another user', async () => {

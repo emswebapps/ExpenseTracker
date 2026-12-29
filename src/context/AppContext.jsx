@@ -2,7 +2,7 @@ import { createContext, useContext, useState, useCallback, useEffect, useRef, us
 import { storage, getAccountItem, setAccountItem } from '../utils/storage';
 import {
   saveUserData, loadUserData, saveSharedView, saveFCMToken,
-  saveListShare, setListShareRevoked, deleteListShare, subscribeListShare,
+  saveListShare, setListShareRevoked, setListSharePin, deleteListShare, subscribeListShare,
 } from '../utils/firestoreSync';
 import { generateId, currentMonthKey, getBillStatus, getBillsForMonth, nextBillStatus, isTaskList, isPartnerOnly, withoutPartner } from '../utils/helpers';
 import { deriveWorkIncome, mergeWorkIncome } from '../utils/workIncome';
@@ -989,6 +989,29 @@ export function AppProvider({ children, uid }) {
   }, [updateShoppingList]);
 
   /** Stop sharing for good: the link dies and the mirror goes with it. */
+  /**
+   * Put a PIN on a shared list, or take it off.
+   *
+   * Kept on the list's own `share` record as well as the share document so the
+   * share sheet can show the owner what the PIN is without a round trip — they
+   * are the one who has to tell the guest what to type, so it has to be legible
+   * to them rather than only checkable.
+   */
+  const setListPin = useCallback(async (listId, pin) => {
+    const list = stateRef.current.shoppingLists.find((l) => l.id === listId);
+    const token = list?.share?.token;
+    if (!token) return { ok: false, error: 'That list is not shared' };
+    const clean = String(pin || '').replace(/\D/g, '').slice(0, 4);
+    if (pin && clean.length !== 4) return { ok: false, error: 'A PIN is 4 digits' };
+    try {
+      await setListSharePin(token, clean || null);
+    } catch (err) {
+      return { ok: false, error: err.message || 'Could not change the PIN' };
+    }
+    updateShoppingList(listId, { share: { ...list.share, pin: clean || null } });
+    return { ok: true };
+  }, [updateShoppingList]);
+
   const deleteListShareLink = useCallback(async (listId) => {
     const list = stateRef.current.shoppingLists.find((l) => l.id === listId);
     const token = list?.share?.token;
@@ -1510,7 +1533,7 @@ export function AppProvider({ children, uid }) {
       shoppingItems, addShoppingItem, addShoppingItems, updateShoppingItem, updateShoppingItems,
       deleteShoppingItem, deleteShoppingItems, toggleShoppingItem, importList,
       completeAndRepeatShoppingItem,
-      shareList, revokeListShare, deleteListShareLink,
+      shareList, revokeListShare, setListPin, deleteListShareLink,
       planningSettings, updatePlanningSettings,
       recurringTemplates: visible.recurringTemplates, addRecurringTemplate, updateRecurringTemplate, deleteRecurringTemplate,
       paycheckActuals, addPaycheckActual, updatePaycheckActual, deletePaycheckActual,

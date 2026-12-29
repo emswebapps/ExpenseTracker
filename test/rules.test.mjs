@@ -119,6 +119,18 @@ test('a share cannot be created in someone else\'s name', async () => {
   }));
 });
 
+test('only the owner may set the share PIN, and a guest cannot clear it', async () => {
+  // The PIN gate is enforced in the guest's browser, so it only holds as long
+  // as the guest cannot rewrite the field it checks against. Setting it to null
+  // is the interesting case: that's "no PIN", which opens the list to anyone
+  // holding the link.
+  await assertSucceeds(updateDoc(doc(ownerDb(), 'listShares', TOKEN), { pin: '1234' }));
+  await assertFails(updateDoc(doc(guestDb(), 'listShares', TOKEN), { pin: null }));
+  await assertFails(updateDoc(doc(anonDb(), 'listShares', TOKEN), { pin: null }));
+  await assertFails(updateDoc(doc(guestDb(), 'listShares', TOKEN), { pin: '0000' }));
+  await assertSucceeds(updateDoc(doc(ownerDb(), 'listShares', TOKEN), { pin: null }));
+});
+
 test('ownerUid is immutable, so a share cannot be re-pointed at another user', async () => {
   // The function applies guest ops to `users/{ownerUid}/data/app` with admin
   // rights. If this were mutable, rewriting it would be a way to write into

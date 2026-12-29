@@ -858,7 +858,7 @@ function JobCalendarView({ job, shifts, onAddShift }) {
 
 // ── Job Card ──────────────────────────────────────────────────────────────────
 
-function JobCard({ job, onEdit, onDelete, shifts, onAddShift }) {
+function JobCard({ job, onEdit, onDuplicate, onDelete, shifts, onAddShift }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [showCal, setShowCal] = useState(false);
   const otRate = job.otRate || job.hourlyRate * 1.5;
@@ -914,6 +914,10 @@ function JobCard({ job, onEdit, onDelete, shifts, onAddShift }) {
             <button onClick={() => { onEdit(job); setMenuOpen(false); }}
               style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '0.625rem', padding: '0.875rem 1rem', fontSize: '0.875rem', color: 'var(--text)', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left' }}>
               <Pencil size={14} /> Edit
+            </button>
+            <button onClick={() => { onDuplicate(job); setMenuOpen(false); }}
+              style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '0.625rem', padding: '0.875rem 1rem', fontSize: '0.875rem', color: 'var(--text)', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left' }}>
+              <Copy size={14} /> Duplicate
             </button>
             <button onClick={() => { onDelete(job.id); setMenuOpen(false); }}
               style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '0.625rem', padding: '0.875rem 1rem', fontSize: '0.875rem', color: 'var(--danger)', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left' }}>
@@ -2269,7 +2273,21 @@ export function WorkTimeContent() {
   });
   const [showJobForm, setShowJobForm] = useState(false);
   const [editJob, setEditJob] = useState(null);
+  // A new job pre-filled from an existing one. Two people on the same payroll
+  // differ by name and little else, so the quickest way to add the second is to
+  // start from the first and change what's different — not to re-enter the pay
+  // frequency, filing status, IRA and PTO from scratch.
+  const [dupJob, setDupJob] = useState(null);
   const [calShiftPreset, setCalShiftPreset] = useState(null);
+
+  // Everything about the source job except what must not be shared: its
+  // identity, and a name that would read as a duplicate in every job picker.
+  // `addJob` assigns a fresh id and createdAt, so dropping them here only keeps
+  // them from riding along in the form's state.
+  const startDuplicate = (job) => {
+    const { id, createdAt, ...rest } = job;
+    setDupJob({ ...rest, name: `${job.name} (copy)` });
+  };
 
   return (
     <>
@@ -2301,7 +2319,7 @@ export function WorkTimeContent() {
             ) : (
               <>
                 {jobs.map((job) => (
-                  <JobCard key={job.id} job={job} onEdit={setEditJob} onDelete={deleteJob}
+                  <JobCard key={job.id} job={job} onEdit={setEditJob} onDuplicate={startDuplicate} onDelete={deleteJob}
                     shifts={shifts} onAddShift={(date, jobId) => setCalShiftPreset({ date, jobId })} />
                 ))}
                 <button onClick={() => setShowJobForm(true)}
@@ -2334,6 +2352,11 @@ export function WorkTimeContent() {
       {editJob && (
         <Modal title="Edit Job" onClose={() => setEditJob(null)}>
           <JobForm initial={editJob} onSave={(d) => { updateJob(editJob.id, d); setEditJob(null); }} onCancel={() => setEditJob(null)} />
+        </Modal>
+      )}
+      {dupJob && (
+        <Modal title="Duplicate Job" onClose={() => setDupJob(null)}>
+          <JobForm initial={dupJob} onSave={(d) => { addJob(d); setDupJob(null); }} onCancel={() => setDupJob(null)} />
         </Modal>
       )}
       {calShiftPreset && (

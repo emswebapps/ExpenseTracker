@@ -918,6 +918,10 @@ exports.applyListOps = onDocumentCreated('listShares/{token}/ops/{opId}', async 
 
       const result = listOps.applyOp(data.shoppingItems || [], op, {
         listId: share.listId,
+        // Read from the owner's own list, not the mirror: the mirror is a copy
+        // and a toggle writing the wrong field is invisible until the owner
+        // notices their grocery list never empties.
+        listType: list.type,
         tz: data.settings?.timeZone || DEFAULT_TZ,
         wallClockToMs,
         now: Date.now(),

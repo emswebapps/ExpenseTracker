@@ -27,6 +27,43 @@ export const OP_TYPES = ['add', 'update', 'delete', 'toggle'];
  */
 const isHeadingItem = (item) => !!item && !!item.header;
 
+/**
+ * How a list records that something is finished.
+ *
+ * Task lists carry a three-state `status`; grocery lists and wishlists carry a
+ * plain `checked` flag, which is what the owner's own screens read and write.
+ * Getting this wrong is the quiet kind of bug: a guest ticks milk off, the op
+ * writes `status: 'done'`, and the owner's grocery list — reading `checked` —
+ * goes on showing it as needed.
+ *
+ * Mirrored in `functions/listOps.js`; `shareOps.parity.test.js` runs both.
+ */
+export const TASK_LIST_TYPES = ['todo', 'work'];
+
+// An unknown type means `status`. Every caller that predates this argument was
+// working on a task list, so the fallback has to be the behaviour they had —
+// a default of "grocery" would quietly start writing the wrong field for them.
+export const tracksStatus = (listType) => listType == null || TASK_LIST_TYPES.includes(listType);
+
+/** Is this item dealt with, by the convention its list uses? */
+export function isFinishedItem(item, listType) {
+  return tracksStatus(listType) ? item?.status === 'done' : !!item?.checked;
+}
+
+/**
+ * The patch that flips one item's finished state. Matches what the owner's own
+ * toggle does on each kind of list — a plain `checked` flip for a grocery item,
+ * status plus a completion stamp for a task.
+ */
+export function togglePatch(item, listType, atMs) {
+  if (!tracksStatus(listType)) return { checked: !item.checked };
+  const done = item.status === 'done';
+  return {
+    status: done ? 'pending' : 'done',
+    completedAt: done ? null : new Date(atMs).toISOString(),
+  };
+}
+
 /** Fields a guest may set. Anything else in an op is dropped on arrival. */
 export const GUEST_FIELDS = ['name', 'notes', 'dueDate', 'dueTime', 'parentId', 'sectionId'];
 
@@ -60,7 +97,7 @@ export function cleanFields(fields = {}) {
  * would be applied here and refused there, which is the divergence
  * `shareOps.parity.test.js` exists to catch.
  */
-export function applyOp(items = [], op, listId = null) {
+export function applyOp(items = [], op, listId = null, listType = null) {
   if (!op || !OP_TYPES.includes(op.type)) return items;
 
   /** The op's target, or undefined when it isn't ours to touch. */
@@ -114,15 +151,11 @@ export function applyOp(items = [], op, listId = null) {
     case 'toggle': {
       const target = targetOf();
       if (!target || isHeadingItem(target)) return items;
-      return items.map((i) => {
-        if (i.id !== op.itemId) return i;
-        const done = i.status === 'done';
-        return {
-          ...i,
-          status: done ? 'pending' : 'done',
-          completedAt: done ? null : new Date(op.at || Date.now()).toISOString(),
-        };
-      });
+      return items.map((i) => (
+        i.id === op.itemId
+          ? { ...i, ...togglePatch(i, listType, op.at || Date.now()) }
+          : i
+      ));
     }
 
     case 'delete': {
@@ -152,8 +185,8 @@ export function applyOp(items = [], op, listId = null) {
 }
 
 /** Apply a queue of ops in order — the guest's optimistic overlay. */
-export function applyOps(items = [], ops = [], listId = null) {
-  return ops.reduce((acc, op) => applyOp(acc, op, listId), items);
+export function applyOps(items = [], ops = [], listId = null, listType = null) {
+  return ops.reduce((acc, op) => applyOp(acc, op, listId, listType), items);
 }
 
 /**
@@ -177,7 +210,7 @@ export const OVERLAY_TTL_MS = 30000;
  *
  * Comparing against what the mirror actually shows needs no clocks to agree.
  */
-export function opSettled(op, mirrorItems = []) {
+export function opSettled(op, mirrorItems = [], listType = null) {
   const found = mirrorItems.find((i) => i.id === op.itemId);
   switch (op.type) {
     case 'add': return !!found;
@@ -185,8 +218,9 @@ export function opSettled(op, mirrorItems = []) {
     case 'toggle': {
       if (!found) return true; // gone entirely — nothing left to overlay
       // The op flips whatever it found at the time; settled once the mirror
-      // shows the other state.
-      return (found.status === 'done') !== (op.wasDone === true);
+      // shows the other state. Which field carries that state depends on the
+      // list, so a grocery tick is read from `checked`, not `status`.
+      return isFinishedItem(found, listType) !== (op.wasDone === true);
     }
     case 'update': {
       if (!found) return true;
@@ -198,6 +232,6 @@ export function opSettled(op, mirrorItems = []) {
 }
 
 /** The overlay entries still worth showing over the mirror. */
-export function pruneOverlay(ops = [], mirrorItems = [], now = Date.now()) {
-  return ops.filter((op) => !opSettled(op, mirrorItems) && (now - op.at) < OVERLAY_TTL_MS);
+export function pruneOverlay(ops = [], mirrorItems = [], now = Date.now(), listType = null) {
+  return ops.filter((op) => !opSettled(op, mirrorItems, listType) && (now - op.at) < OVERLAY_TTL_MS);
 }

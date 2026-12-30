@@ -31,6 +31,33 @@ const MAX_ITEMS_PER_LIST = 500;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const CLOCK_TIME = /^\d{2}:\d{2}$/;
 
+// How a list records that something is finished. Task lists carry a three-state
+// `status`; grocery lists and wishlists carry a plain `checked` flag, which is
+// what the owner's own screens read and write. Writing the wrong one is the
+// quiet kind of bug: a guest ticks milk off, this writes `status: 'done'`, and
+// the owner's grocery list — reading `checked` — goes on showing it as needed.
+//
+// Mirrored in src/pages/lists/shareOps.js; shareOps.parity.test.js runs both.
+const TASK_LIST_TYPES = ['todo', 'work'];
+// An unknown type means `status`: every caller that predates this argument was
+// working on a task list, so the fallback must be the behaviour they had.
+const tracksStatus = (listType) => listType == null || TASK_LIST_TYPES.includes(listType);
+
+/** Is this item dealt with, by the convention its list uses? */
+function isFinishedItem(item, listType) {
+  return tracksStatus(listType) ? (item && item.status) === 'done' : !!(item && item.checked);
+}
+
+/** The patch that flips one item's finished state, per its list's convention. */
+function togglePatch(item, listType, atMs) {
+  if (!tracksStatus(listType)) return { checked: !item.checked };
+  const done = item.status === 'done';
+  return {
+    status: done ? 'pending' : 'done',
+    completedAt: done ? null : new Date(atMs).toISOString(),
+  };
+}
+
 /** A heading is the owner's structure, not a task a guest may act on. */
 function isHeading(item) {
   return !!item && !!item.header;
@@ -92,7 +119,7 @@ function applyOp(items, op, ctx) {
   if (!op || !OP_TYPES.includes(op.type)) return null;
   if (typeof op.itemId !== 'string' || !op.itemId || op.itemId.length > 64) return null;
 
-  const { listId, tz, wallClockToMs, now = Date.now() } = ctx;
+  const { listId, tz, wallClockToMs, now = Date.now(), listType = null } = ctx;
   const by = typeof op.by === 'string' && op.by.trim() ? op.by.trim().slice(0, 60) : 'Someone';
   const mine = items.filter((i) => i.listId === listId);
   const target = items.find((i) => i.id === op.itemId);
@@ -165,12 +192,8 @@ function applyOp(items, op, ctx) {
     case 'toggle': {
       if (!target || target.listId !== listId) return null;
       if (isHeading(target)) return null;
-      const done = target.status === 'done';
-      const next = {
-        ...target,
-        status: done ? 'pending' : 'done',
-        completedAt: done ? null : new Date(now).toISOString(),
-      };
+      const done = isFinishedItem(target, listType);
+      const next = { ...target, ...togglePatch(target, listType, now) };
       return {
         items: items.map((i) => (i.id === target.id ? next : i)),
         change: { kind: done ? 'reopen' : 'complete', by, name: target.name, at: now },
@@ -227,6 +250,9 @@ module.exports = {
   isHeading,
   OP_TYPES,
   GUEST_FIELDS,
+  TASK_LIST_TYPES,
+  isFinishedItem,
+  togglePatch,
   MAX_ITEMS_PER_LIST,
   MAX_NAME_LENGTH,
   MAX_NOTES_LENGTH,

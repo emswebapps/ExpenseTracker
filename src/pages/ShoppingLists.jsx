@@ -305,6 +305,7 @@ export default function ShoppingLists() {
     onToggleItem: toggleShoppingItem,
     onExport: setExportList,
     onSendToApps: setSendList,
+    onShareList: (l) => setShareListFor(l.id),
   });
 
   const taskCardProps = (list) => ({
@@ -332,6 +333,7 @@ export default function ShoppingLists() {
     onAddItems: addShoppingItems,
     onExport: setExportList,
     onToggleItem: toggleShoppingItem,
+    onShareList: (l) => setShareListFor(l.id),
   });
 
   // Props every task row needs, whether it sits in its card or in Today.

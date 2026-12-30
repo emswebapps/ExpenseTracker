@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import {
   Plus, MoreVertical, Pencil, Trash2, Archive, ArchiveRestore, MessageSquare,
-  CheckCircle2, Circle, Gift, Link2, ExternalLink, User,
+  CheckCircle2, Circle, Gift, Link2, ExternalLink, User, Users,
 } from 'lucide-react';
 import { safeExternalUrl, linkHost, formatCurrency } from '../../utils/helpers';
 import { ListDueBadge, MENU_BTN } from './listMeta';
@@ -11,7 +11,7 @@ import { pasteAsItems } from './pasteImport';
 export function WishlistCard({
   list, listItems,
   onEditList, onDeleteList, onArchiveList,
-  onAddItem, onAddItems, onDeleteItem, onToggleItem, onEditItem, onExport,
+  onAddItem, onAddItems, onDeleteItem, onToggleItem, onEditItem, onExport, onShareList,
   defaultExpanded = false,
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
@@ -128,6 +128,10 @@ export function WishlistCard({
         <>
           <div style={{ position: 'fixed', inset: 0, zIndex: 40 }} onClick={() => setMenuOpen(false)} />
           <div style={{ position: 'absolute', right: '0.75rem', top: '3rem', zIndex: 50, backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '0.75rem', overflow: 'hidden', minWidth: '11rem', boxShadow: '0 8px 32px rgba(0,0,0,0.3)' }}>
+            <button onClick={() => { onShareList?.(list); setMenuOpen(false); }} style={MENU_BTN}>
+              <Users size={14} style={{ color: list.share?.token && !list.share.revoked ? 'var(--accent-text)' : undefined }} />
+              {list.share?.token ? 'Shared link…' : 'Share with someone…'}
+            </button>
             <button onClick={() => { onExport(list); setMenuOpen(false); }} style={MENU_BTN}><MessageSquare size={14} /> Share as text</button>
             <button onClick={() => { onEditList(list); setMenuOpen(false); }} style={MENU_BTN}><Pencil size={14} /> Edit list</button>
             <button onClick={() => { onArchiveList(list.id); setMenuOpen(false); }} style={MENU_BTN}>

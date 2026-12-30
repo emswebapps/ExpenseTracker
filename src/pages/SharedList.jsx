@@ -9,7 +9,7 @@ import { auth } from '../firebase';
 import { subscribeListShare, submitListOp } from '../utils/firestoreSync';
 import { generateId } from '../utils/helpers';
 import { formatCalendarDate, formatDueBadge, localTodayISO } from '../utils/dueDates';
-import { applyOps, pruneOverlay, OVERLAY_TTL_MS } from './lists/shareOps';
+import { applyOps, pruneOverlay, OVERLAY_TTL_MS, isFinishedItem } from './lists/shareOps';
 import { indexChildren, topLevelItems, isHeading, subtaskStats } from './lists/subtasks';
 import { splitBySection, defaultSectionIndex } from './lists/sections';
 
@@ -84,6 +84,9 @@ export default function SharedList() {
   }, [token]);
 
   const listId = share?.listId;
+  // Which field this list records "done" in — `status` for a task list,
+  // `checked` for a grocery list or wishlist.
+  const listType = share?.list?.type ?? null;
   const mirrorItems = useMemo(
     () => (share?.items || []).map(({ hasPhotos, ...rest }) => rest),
     [share?.items],
@@ -93,18 +96,18 @@ export default function SharedList() {
   // because an op the server refused on its merits never appears in the mirror
   // and would otherwise sit here looking saved.
   useEffect(() => {
-    setOverlay((ops) => (ops.length === 0 ? ops : pruneOverlay(ops, mirrorItems)));
-  }, [mirrorItems]);
+    setOverlay((ops) => (ops.length === 0 ? ops : pruneOverlay(ops, mirrorItems, Date.now(), listType)));
+  }, [mirrorItems, listType]);
 
   useEffect(() => {
     if (overlay.length === 0) return;
     const id = setInterval(() => {
-      setOverlay((ops) => (ops.length === 0 ? ops : pruneOverlay(ops, mirrorItems)));
+      setOverlay((ops) => (ops.length === 0 ? ops : pruneOverlay(ops, mirrorItems, Date.now(), listType)));
     }, Math.min(5000, OVERLAY_TTL_MS));
     return () => clearInterval(id);
-  }, [overlay.length, mirrorItems]);
+  }, [overlay.length, mirrorItems, listType]);
 
-  const items = useMemo(() => applyOps(mirrorItems, overlay, listId), [mirrorItems, overlay, listId]);
+  const items = useMemo(() => applyOps(mirrorItems, overlay, listId, listType), [mirrorItems, overlay, listId, listType]);
 
   const send = useCallback(async (op) => {
     const full = { ...op, by: name || 'Someone', uid: auth.currentUser?.uid || '', at: Date.now() };
@@ -374,6 +377,7 @@ export function GuestBoard({ list, items, onSend }) {
             childItems={childrenById.get(item.id) || []}
             onSend={onSend}
             sectionId={group.section?.id ?? null}
+            listType={list.type}
           />
         ))}
       </div>
@@ -389,14 +393,14 @@ export function GuestBoard({ list, items, onSend }) {
   );
 }
 
-function GuestRow({ item, childItems, onSend, sectionId, depth = 0 }) {
+function GuestRow({ item, childItems, onSend, sectionId, depth = 0, listType = null }) {
   const heading = isHeading(item);
   const stats = subtaskStats(childItems);
-  const [open, setOpen] = useState(() => childItems.some((c) => c.status !== 'done'));
+  const [open, setOpen] = useState(() => childItems.some((c) => !isFinishedItem(c, listType)));
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(false);
 
-  const done = item.status === 'done';
+  const done = isFinishedItem(item, listType);
   const due = !heading && item.dueDate ? formatDueBadge(item.dueDate, item.dueTime) : null;
   const calendarDate = heading ? formatCalendarDate(item.dueDate) : null;
 
@@ -476,7 +480,7 @@ function GuestRow({ item, childItems, onSend, sectionId, depth = 0 }) {
       )}
 
       {open && childItems.map((child) => (
-        <GuestRow key={child.id} item={child} childItems={[]} onSend={onSend} sectionId={sectionId} depth={depth + 1} />
+        <GuestRow key={child.id} item={child} childItems={[]} onSend={onSend} sectionId={sectionId} depth={depth + 1} listType={listType} />
       ))}
 
       {open && adding && (

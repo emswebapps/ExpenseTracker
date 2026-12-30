@@ -36,18 +36,21 @@ const item = (over = {}) => ({
 // The fields a guest can actually see on their screen. `dueAt`, `createdAt` and
 // `addedBy` are deliberately excluded: the server stamps those and the mirror
 // carries them back, so they can't be compared before the round trip.
-const VISIBLE = ['id', 'name', 'status', 'notes', 'dueDate', 'dueTime', 'parentId', 'sectionId', 'header'];
+// `checked` is in here for the same reason `status` is: it is how a grocery
+// list records that something is done, and a divergence in it is invisible to
+// the guest and permanent for the owner.
+const VISIBLE = ['id', 'name', 'status', 'checked', 'notes', 'dueDate', 'dueTime', 'parentId', 'sectionId', 'header'];
 const visible = (items) => items.map((i) => Object.fromEntries(
   VISIBLE.map((key) => [key, i[key] ?? null]),
 ));
 
 /** Run one op through both implementations and assert they landed together. */
-function bothAgree(items, op, label) {
+function bothAgree(items, op, label, listType = 'todo') {
   const server = serverApply(items, op, {
     listId: 'L1', tz: 'UTC', wallClockToMs, now: NOW,
-    sectionIds: ['S1'],
+    sectionIds: ['S1'], listType,
   });
-  const client = clientApply(items, { ...op, at: NOW }, 'L1');
+  const client = clientApply(items, { ...op, at: NOW }, 'L1', listType);
 
   if (server === null) {
     // The server refused. The client must have left the list exactly as it was,
@@ -114,6 +117,37 @@ test('ticking off and re-opening land the same on both sides', () => {
   const on = bothAgree(base, { type: 'toggle', itemId: 'T3' }, 'reopen');
   assert.equal(on.server.items.find((i) => i.id === 'T3').status, 'pending');
   assert.equal(on.server.items.find((i) => i.id === 'T3').completedAt, null);
+});
+
+test('ticking a grocery item flips `checked`, identically on both sides', () => {
+  // The bug this guards: a grocery tick written as `status: 'done'` leaves the
+  // owner's own list — which reads `checked` — still showing the item as
+  // needed, and nothing on either screen says so.
+  const shopping = [
+    item({ id: 'G1', name: 'Milk', status: undefined, checked: false }),
+    item({ id: 'G2', name: 'Bread', status: undefined, checked: true }),
+  ];
+  const off = bothAgree(shopping, { type: 'toggle', itemId: 'G1' }, 'grocery tick', 'grocery');
+  assert.equal(off.server.items.find((i) => i.id === 'G1').checked, true);
+  const on = bothAgree(shopping, { type: 'toggle', itemId: 'G2' }, 'grocery untick', 'grocery');
+  assert.equal(on.server.items.find((i) => i.id === 'G2').checked, false);
+});
+
+test('a wishlist behaves like a grocery list, not like a task list', () => {
+  const wish = [item({ id: 'W1', name: 'Headphones', status: undefined, checked: false })];
+  const { server } = bothAgree(wish, { type: 'toggle', itemId: 'W1' }, 'wishlist tick', 'wishlist');
+  assert.equal(server.items[0].checked, true);
+  // And emphatically does not acquire a task list's status field.
+  assert.notEqual(server.items[0].status, 'done');
+});
+
+test('an unknown list type keeps the task-list behaviour callers had before', () => {
+  // The argument is newer than its callers. Falling back to `checked` would
+  // have quietly changed what every existing one did.
+  // `undefined` would hit the default parameter and test 'todo' by accident;
+  // null is what an absent type actually looks like reaching the helpers.
+  const { server } = bothAgree(base, { type: 'toggle', itemId: 'T2' }, 'no type', null);
+  assert.equal(server.items.find((i) => i.id === 'T2').status, 'done');
 });
 
 test('deleting a parent takes the same subtasks on both sides', () => {

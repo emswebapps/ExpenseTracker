@@ -2,7 +2,7 @@ import { useState, useCallback, useEffect, useMemo } from 'react';
 import { Users, ChevronDown, ChevronRight, X } from 'lucide-react';
 import { auth } from '../../firebase';
 import { submitListOp } from '../../utils/firestoreSync';
-import { applyOps, pruneOverlay } from './shareOps';
+import { applyOps, pruneOverlay, isFinishedItem } from './shareOps';
 import { GuestBoard } from '../SharedList';
 
 /**
@@ -53,10 +53,13 @@ function SharedCard({ share, myName }) {
   // Drop overlay entries the mirror has caught up with, or a change gets
   // counted twice once the function's result comes back.
   useEffect(() => {
-    setOverlay((ops) => (ops.length === 0 ? ops : pruneOverlay(ops, mirrorItems)));
-  }, [mirrorItems]);
+    setOverlay((ops) => (ops.length === 0 ? ops : pruneOverlay(ops, mirrorItems, Date.now(), list.type)));
+  }, [mirrorItems, list.type]);
 
-  const items = useMemo(() => applyOps(mirrorItems, overlay, list.id), [mirrorItems, overlay, list.id]);
+  const items = useMemo(
+    () => applyOps(mirrorItems, overlay, list.id, list.type),
+    [mirrorItems, overlay, list.id, list.type],
+  );
 
   const send = useCallback(async (op) => {
     const full = {
@@ -89,7 +92,7 @@ function SharedCard({ share, myName }) {
     }
   }, [myName, share.token]);
 
-  const outstanding = items.filter((i) => !i.header && i.status !== 'done' && !i.checked).length;
+  const outstanding = items.filter((i) => !i.header && !isFinishedItem(i, list.type)).length;
 
   return (
     <div style={{ backgroundColor: 'var(--surface)', border: '1px solid var(--border)', borderRadius: '1rem', overflow: 'hidden' }}>

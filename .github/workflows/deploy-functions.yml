@@ -71,12 +71,19 @@ jobs:
         run: npm install
 
       # The Firestore emulator is a Java program, and firebase-tools refuses to
-      # start it on anything older than Java 21 — which is what the runner's
-      # default JDK was, so every deploy stopped here.
+      # start it on an older JDK than it likes. That floor moves: it was 21 when
+      # this was written, and firebase-tools has since raised it to 25, which
+      # broke the deploy without a single line of this repository changing —
+      # `npx --yes firebase-tools` below always fetches the current release.
+      #
+      # Raising the floor here rather than pinning firebase-tools, so the
+      # emulator the rules are tested on stays the one the deploy ships with.
+      # If this breaks again with the same message, the floor moved again; the
+      # error names the version it now wants.
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 21
+          java-version: 25
 
       - name: Test security rules
         run: npm run test:rules

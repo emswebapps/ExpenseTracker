@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { User, Trash2, AlertTriangle, Wallet, PiggyBank, DollarSign, Sun, Moon, LogOut, Mail, Download, Share2, RefreshCw, Copy, Check, X, Bell, BellOff, Lock, FolderOpen, ChevronRight, FlaskConical, Database, UserPlus } from 'lucide-react';
+import { User, Trash2, AlertTriangle, Wallet, PiggyBank, DollarSign, Sun, Moon, LogOut, Mail, Download, Share2, RefreshCw, Copy, Check, X, Bell, BellOff, Lock, FolderOpen, ChevronRight, FlaskConical, Database, UserPlus, Users } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import Modal from '../components/Modal';
@@ -440,6 +440,27 @@ export default function Settings() {
           </button>
         </section>
         {showAddAccount && <AddAccountModal onClose={() => setShowAddAccount(false)} />}
+
+        {/* Being findable when someone shares a list */}
+        <section className="mb-4" style={cardStyle}>
+          <div className="flex items-center gap-2 mb-1">
+            <Users size={15} style={{ color: 'var(--accent-text)' }} />
+            <span style={sectionLabelStyle}>Sharing lists with you</span>
+          </div>
+          <p className="text-xs mb-3" style={{ color: 'var(--muted)' }}>
+            Turn this on and other people using this app can pick you by name when they share a
+            list, and it shows up in your own Lists — no link to keep. They see your name and the
+            email you sign in with, and nothing else; your finances stay private either way.
+          </p>
+          <NotifRow
+            label="Let others share lists with me"
+            sublabel={settings.myName
+              ? `You'll appear as "${settings.myName}" (${user?.email || 'no email'})`
+              : 'Set your name above so people know which account is yours'}
+            checked={!!settings.shareDiscoverable}
+            onChange={(v) => setSettings({ ...settings, shareDiscoverable: v })}
+          />
+        </section>
 
         {/* Share Link */}
         <section className="mb-4" style={cardStyle}>

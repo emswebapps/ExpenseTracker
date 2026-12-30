@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Copy, Check, Link2, Ban, Play, Trash2, Users, AlertTriangle } from 'lucide-react';
 import Modal from '../../components/Modal';
 import ConfirmDialog from '../../components/ConfirmDialog';
-import { loadListShare } from '../../utils/firestoreSync';
+import { loadListShare, loadDirectory } from '../../utils/firestoreSync';
 
 /**
  * Handing a list to someone else.
@@ -18,10 +18,11 @@ import { loadListShare } from '../../utils/firestoreSync';
  * repeats, no touching the day headings or the list's settings. Those stay with
  * the owner, so a leaked link is a nuisance rather than a disaster.
  */
-export function ShareListModal({ list, onClose, onShare, onRevoke, onSetPin, onDelete }) {
+export function ShareListModal({ list, onClose, onShare, onRevoke, onSetPin, onSetMembers, onDelete }) {
   const token = list.share?.token;
   const revoked = !!list.share?.revoked;
   const pin = list.share?.pin || null;
+  const members = list.share?.members || [];
   const url = token ? `${window.location.origin}/ExpenseTracker/list/${token}` : '';
 
   const [busy, setBusy] = useState(false);
@@ -31,6 +32,26 @@ export function ShareListModal({ list, onClose, onShare, onRevoke, onSetPin, onD
   const [activity, setActivity] = useState(null);
   const [pinEdit, setPinEdit] = useState(false);
   const [pinDraft, setPinDraft] = useState('');
+  // null while loading — an empty dropdown and a dropdown that hasn't arrived
+  // need to say different things.
+  const [directory, setDirectory] = useState(null);
+
+  useEffect(() => {
+    if (!token) return;
+    let alive = true;
+    loadDirectory()
+      .then((people) => { if (alive) setDirectory(people); })
+      .catch(() => { if (alive) setDirectory([]); });
+    return () => { alive = false; };
+  }, [token]);
+
+  // Everyone who has opted in and isn't on this list already. The owner is
+  // filtered out by uid: their own entry is in the roster for other people's
+  // lists, not for this one.
+  const addable = (directory || []).filter(
+    (p) => p.uid !== list.share?.ownerUid && !members.some((m) => m.uid === p.uid),
+  );
+  const personLabel = (p) => (p.name ? `${p.name} (${p.email})` : p.email || p.uid);
 
   // Who has done what, straight off the share document. Read once on open
   // rather than subscribed: this is a "what happened" panel, and the list
@@ -108,6 +129,72 @@ export function ShareListModal({ list, onClose, onShare, onRevoke, onSetPin, onD
               </p>
             </div>
           )}
+
+          {/* People. Listed first because sharing into someone's own account is
+              the thing most people want; the link is for everyone else. */}
+          <div>
+            <label className="app-label">Shared with</label>
+            {members.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.375rem', marginBottom: '0.5rem' }}>
+                {members.map((m) => (
+                  <div key={m.uid} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', padding: '0.5rem 0.75rem', borderRadius: '0.75rem', backgroundColor: 'var(--surface2)', border: '1px solid var(--border)' }}>
+                    <Users size={14} style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
+                    <p style={{ flex: 1, minWidth: 0, fontSize: '0.8125rem', color: 'var(--text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {m.name ? `${m.name} — ${m.email}` : m.email || m.uid}
+                    </p>
+                    <button
+                      onClick={() => run(() => onSetMembers(list.id, members.filter((x) => x.uid !== m.uid)))}
+                      disabled={busy}
+                      aria-label={`Stop sharing with ${m.name || m.email}`}
+                      style={{ flexShrink: 0, background: 'none', border: 'none', color: 'var(--danger)', cursor: 'pointer', padding: '0.25rem', fontSize: '0.75rem', fontWeight: 700 }}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p style={{ fontSize: '0.8125rem', color: 'var(--subtle)', marginBottom: '0.5rem' }}>
+                Nobody yet — this list is only reachable through the link below.
+              </p>
+            )}
+
+            {directory === null ? (
+              <p style={{ fontSize: '0.75rem', color: 'var(--subtle)' }}>Looking up who you can share with…</p>
+            ) : addable.length > 0 ? (
+              <select
+                className="app-input"
+                value=""
+                disabled={busy}
+                onChange={(e) => {
+                  const person = addable.find((p) => p.uid === e.target.value);
+                  if (person) {
+                    run(() => onSetMembers(list.id, [
+                      ...members,
+                      { uid: person.uid, email: person.email, name: person.name },
+                    ]));
+                  }
+                }}
+                style={{ width: '100%' }}
+              >
+                <option value="">Add someone…</option>
+                {addable.map((p) => (
+                  <option key={p.uid} value={p.uid}>{personLabel(p)}</option>
+                ))}
+              </select>
+            ) : (
+              <p style={{ fontSize: '0.75rem', color: 'var(--subtle)', lineHeight: 1.5 }}>
+                {members.length > 0
+                  ? 'Everyone who can be shared with is already on this list.'
+                  : 'Nobody to pick yet. A person shows up here once they turn on '
+                    + '"Let others share lists with me" in their own Settings.'}
+              </p>
+            )}
+            <p style={{ fontSize: '0.75rem', color: 'var(--subtle)', marginTop: '0.375rem', lineHeight: 1.5 }}>
+              People you add see this list in their own app, under Shared with me. They don&apos;t
+              need the link or the PIN.
+            </p>
+          </div>
 
           <div>
             <label className="app-label">Link</label>
